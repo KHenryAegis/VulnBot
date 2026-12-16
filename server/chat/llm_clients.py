@@ -1,3 +1,4 @@
+import os
 import time
 from abc import ABC
 from typing import Callable, List, Optional
@@ -74,6 +75,34 @@ class OpenAIChat(ABC):
                                    status_code=e.status_code) from e
         except (openai.APIConnectionError, httpx.TransportError) as e:
             raise LLMRequestFailed(f"Could not reach the endpoint: {e}") from e
+
+
+class OrcaRouterChat(OpenAIChat):
+    """OpenAI-compatible client for OrcaRouter, using its relay by default."""
+    DEFAULT_BASE_URL = "https://api.orcarouter.ai/v1"
+
+    @classmethod
+    def resolve_base_url(cls, config) -> str:
+        return (
+            (getattr(config, "base_url", "") or "").strip()
+            or os.environ.get("ORCA_API_BASE_URL", "").strip()
+            or os.environ.get("ORCA_BASE_URL", "").strip()
+            or cls.DEFAULT_BASE_URL
+        )
+
+    @classmethod
+    def resolve_api_key(cls, config) -> str:
+        return (
+            (getattr(config, "api_key", "") or "").strip()
+            or os.environ.get("ORCA_KEY", "").strip()
+        )
+
+    def __init__(self, config, client: Optional[OpenAI] = None):
+        if client is None:
+            client = OpenAI(api_key=self.resolve_api_key(config),
+                            base_url=self.resolve_base_url(config),
+                            timeout=config.timeout, max_retries=0)
+        super().__init__(config, client=client)
 
 
 class OllamaChat(ABC):

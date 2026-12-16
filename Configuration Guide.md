@@ -64,9 +64,9 @@ Defines settings related to the knowledge base system.
 Defines settings for the language model.
 
 - API Settings
-  - `api_key`: API key for accessing the model.
-  - `base_url`: Base URL for API requests.
-  - `llm_model`: LLM provider (default: OpenAI).
+  - `api_key`: API key for accessing the model (OrcaRouter also accepts `ORCA_KEY`).
+  - `base_url`: Base URL for API requests (OrcaRouter defaults to `https://api.orcarouter.ai/v1`).
+  - `llm_model`: LLM provider (`openai`, `ollama`, or `orcarouter`; default: `openai`).
   - `llm_model_name`: Specific LLM model name.
 - Embedding Settings
   - `embedding_models`: Embedding model used.
@@ -82,6 +82,22 @@ Defines settings for the language model.
   - `max_plan_attempts`: Attempts to obtain a usable plan from the model before the run stops (default `3`). After an empty, truncated, blocked, or invalid reply the model is asked again with the reason.
   - `max_plan_tasks`: Largest task list accepted from the model (default `30`; the plan prompt asks for 1 to 5 tasks).
   - `proxies`: Proxy settings for API requests.
+
+### Using OrcaRouter
+
+Red teams can use OrcaRouter for authorized security evaluations, including Cyber models after the account completes business verification, while blue teams can review the gateway audit trail to see which rules fired during an evaluation and refine them before rollout. VulnBot only sends OpenAI-compatible chat requests to the configured endpoint; gateway controls such as per-key model and spending limits, guardrails, and smart routing or DSL rules require separate configuration in OrcaRouter.
+
+Set the provider, model, and API key in `model_config.yaml`:
+
+```yaml
+llm_model: orcarouter
+llm_model_name: openai/gpt-5.5
+api_key: <your OrcaRouter API key>
+```
+
+- Create or copy an API key from the OrcaRouter console. Set it as `api_key`, or export `ORCA_KEY`; a non-empty `api_key` takes precedence.
+- `base_url` defaults to `https://api.orcarouter.ai/v1`. Override it with `base_url`, `ORCA_API_BASE_URL`, or `ORCA_BASE_URL` (in that order) for self-hosted deployments.
+- Select any model available to your key with `llm_model_name`, for example `anthropic/claude-opus-4.8`, `google/gemini-3.5-flash`, `deepseek/deepseek-v4-pro`, or `orcarouter/auto`.
 
 ## Failure behavior
 

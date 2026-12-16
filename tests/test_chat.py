@@ -13,23 +13,27 @@ from server.chat.errors import LLMEmptyReply, LLMError, LLMRequestFailed
 class LLMType(StrEnum):
     OPENAI = "openai"
     OLLAMA = "ollama"
+    ORCAROUTER = "orcarouter"
 
 
 @pytest.fixture
 def chat_module(monkeypatch):
     state = types.SimpleNamespace(
         docs=[], reranked=None, rerank_calls=0, sent=[], saved=[], reply="model reply", error=None,
-        llm_model="openai", enable_rag=True)
+        llm_model="openai", enable_rag=True, clients=[])
 
     class FakeClient:
         def __init__(self, config):
-            pass
+            state.clients.append(type(self).__name__)
 
         def chat(self, history, allow_empty=False):
             state.sent.append((history, allow_empty))
             if state.error:
                 raise state.error
             return state.reply
+
+    class FakeOrcaRouterChat(FakeClient):
+        pass
 
     class FakeReranker:
         def __init__(self, **kwargs):
@@ -62,7 +66,8 @@ def chat_module(monkeypatch):
         "rag.reranker.reranker": types.SimpleNamespace(LangchainReranker=FakeReranker),
         "server.utils.utils": types.SimpleNamespace(LLMType=LLMType, replace_ip_with_targetip=lambda text: text),
         "utils.log_common": types.SimpleNamespace(build_logger=lambda: logging.getLogger("vulnbot-test")),
-        "server.chat.llm_clients": types.SimpleNamespace(OpenAIChat=FakeClient, OllamaChat=FakeClient),
+        "server.chat.llm_clients": types.SimpleNamespace(
+            OpenAIChat=FakeClient, OllamaChat=FakeClient, OrcaRouterChat=FakeOrcaRouterChat),
     }
     for name, module in stubs.items():
         monkeypatch.setitem(sys.modules, name, module)
@@ -101,6 +106,13 @@ def test_allow_empty_reaches_the_client(chat_module):
     assert state.sent[0][1] is True
     chat._chat("hello", conversation_id="c1")
     assert state.sent[1][1] is False
+
+
+def test_orcarouter_model_type_uses_orcarouter_client(chat_module):
+    chat, state = chat_module
+    state.configs.llm_config.llm_model = "orcarouter"
+    assert chat._chat("hello", conversation_id="c1") == "model reply"
+    assert state.clients == ["FakeOrcaRouterChat"]
 
 
 def test_unsupported_model_type_raises(chat_module):
