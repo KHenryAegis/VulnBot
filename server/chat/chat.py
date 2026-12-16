@@ -8,7 +8,7 @@ from db.repository.message_repository import get_conversation_messages, add_mess
 from rag.kb.api.kb_doc_api import search_docs
 from rag.reranker.reranker import LangchainReranker
 from server.chat.errors import LLMError
-from server.chat.llm_clients import OllamaChat, OpenAIChat
+from server.chat.llm_clients import OllamaChat, OpenAIChat, OrcaRouterChat
 from server.utils.utils import LLMType, replace_ip_with_targetip
 from utils.log_common import build_logger
 
@@ -81,6 +81,8 @@ def _chat(query: str, kb_name=None, conversation_id=None, kb_query=None, summary
         client = OpenAIChat(config=Configs.llm_config)
     elif Configs.llm_config.llm_model == LLMType.OLLAMA:
         client = OllamaChat(config=Configs.llm_config)
+    elif Configs.llm_config.llm_model == LLMType.ORCAROUTER:
+        client = OrcaRouterChat(config=Configs.llm_config)
     else:
         raise LLMError(f"Unsupported model type: {Configs.llm_config.llm_model!r}")
 

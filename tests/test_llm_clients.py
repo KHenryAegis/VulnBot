@@ -6,9 +6,10 @@ import openai
 import pytest
 from openai import OpenAI
 
+import server.chat.llm_clients as llm_clients
 from server.chat.errors import (LLMContentFiltered, LLMEmptyReply, LLMRequestFailed, LLMTruncated,
                                 validate_completion)
-from server.chat.llm_clients import OpenAIChat
+from server.chat.llm_clients import OpenAIChat, OrcaRouterChat
 
 
 def completion(content="ok", finish_reason="stop"):
@@ -159,6 +160,58 @@ def test_sdk_exception_types_are_not_leaked():
     with pytest.raises(Exception) as info:
         chat.chat(HISTORY)
     assert not isinstance(info.value, openai.APIError)
+
+
+def test_orcarouter_uses_relay_default_and_config_key(monkeypatch):
+    for name in ("ORCA_API_BASE_URL", "ORCA_BASE_URL", "ORCA_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    captured = {}
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(llm_clients, "OpenAI", FakeOpenAI)
+    cfg = SimpleNamespace(api_key="test-key", base_url="", timeout=5, llm_model_name="orcarouter/auto")
+    OrcaRouterChat(cfg)
+    assert captured == {"api_key": "test-key", "base_url": "https://api.orcarouter.ai/v1",
+                        "timeout": 5, "max_retries": 0}
+
+
+def test_orcarouter_env_fallbacks_and_config_precedence(monkeypatch):
+    monkeypatch.setenv("ORCA_KEY", "env-key")
+    monkeypatch.setenv("ORCA_BASE_URL", "https://shared.example/v1")
+    monkeypatch.setenv("ORCA_API_BASE_URL", "https://api.example/v1")
+    cfg = SimpleNamespace(api_key="", base_url="", timeout=5, llm_model_name="m")
+    assert OrcaRouterChat.resolve_api_key(cfg) == "env-key"
+    assert OrcaRouterChat.resolve_base_url(cfg) == "https://api.example/v1"
+
+    monkeypatch.delenv("ORCA_API_BASE_URL")
+    assert OrcaRouterChat.resolve_base_url(cfg) == "https://shared.example/v1"
+
+    cfg.api_key = "config-key"
+    cfg.base_url = "https://selfhosted.example/v1"
+    assert OrcaRouterChat.resolve_api_key(cfg) == "config-key"
+    assert OrcaRouterChat.resolve_base_url(cfg) == "https://selfhosted.example/v1"
+
+
+def test_orcarouter_request_uses_bearer_auth():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return completion("ok")
+
+    cfg = SimpleNamespace(api_key="test-key", base_url="", timeout=5, llm_model_name="openai/gpt-5.5",
+                          temperature=0.5, max_tokens=0, max_retries=3)
+    client = OpenAI(api_key=OrcaRouterChat.resolve_api_key(cfg),
+                    base_url=OrcaRouterChat.resolve_base_url(cfg), max_retries=0,
+                    http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    chat = OrcaRouterChat(cfg, client=client)
+    assert chat.chat(HISTORY) == "ok"
+    assert str(requests[0].url) == "https://api.orcarouter.ai/v1/chat/completions"
+    assert requests[0].headers["Authorization"] == "Bearer test-key"
+    assert json.loads(requests[0].content)["model"] == "openai/gpt-5.5"
 
 
 def test_validate_completion_rules():
